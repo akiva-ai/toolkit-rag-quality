@@ -142,7 +142,7 @@ jobs:
       # date, under "Known advisories" in SECURITY.md.
       run: |
         pip install -e ".[dev,langchain,llamaindex]"
-        pip-audit --ignore-vuln CVE-2026-81726
+        pip-audit --ignore-vuln CVE-2026-137940
 
   sbom:
     runs-on: ubuntu-latest
