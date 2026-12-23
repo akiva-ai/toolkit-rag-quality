@@ -35,6 +35,6 @@ CI runs `pip-audit` over the package with every optional extra installed. Adviso
 
 | Advisory | Package | Reaches you through | Status | Re-check by |
 |---|---|---|---|---|
-| CVE-2026-81726 (GHSA-8mgp-746c-j5xp, PYSEC-2026-3740) | `nltk` <= 3.10.3 | `llamaindex` extra: `llama-index-core` requires `nltk` | No fixed `nltk` release exists, and the latest `llama-index-core` (0.14.25) still requires it. Not exploitable through this package: `toolkit_rag_quality` never imports `nltk` or `llama_index`; the adapter only calls `retrieve()` on a retriever you construct. | 2026-11-01 |
+| CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) | `pillow` <= 13.0.0 | `llamaindex` extra: `llama-index-core` requires `pillow` | No fixed `pillow` release exists. Not exploitable through this package: `toolkit_rag_quality` never imports `PIL`, and `llama-index-core` (0.14.26) does not use `ImageMath`. | 2027-01-05 |
 
-CVE-2026-81726 is a path traversal in NLTK's model-artifact loading APIs. If your own code, or LlamaIndex code you call, loads NLTK resources from untrusted paths, follow the upstream advisory and upgrade `nltk` as soon as a fixed release ships. When one does, the `llamaindex` extra will gain a floor pin on it and the ignore will be removed.
+CVE-2026-137940 is a crash (denial of service) in `ImageMath` integer division and modulo on a crafted mode-`I` image. If your own code runs `ImageMath` on untrusted images, follow the upstream advisory and upgrade `pillow` as soon as a fixed release ships. When one does, the `llamaindex` extra will gain a floor pin on it and the ignore will be removed.

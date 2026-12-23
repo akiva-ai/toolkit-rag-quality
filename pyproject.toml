@@ -39,7 +39,8 @@ toolkit-rag = "toolkit_rag_quality.cli:main"
 
 [project.optional-dependencies]
 langchain = ["langchain-core>=0.3"]
-llamaindex = ["llama-index-core>=0.12"]
+# nltk floor: CVE-2026-81726 (llama-index-core still allows affected versions).
+llamaindex = ["llama-index-core>=0.12", "nltk>=3.10.4"]
 dev = [
   "pytest>=8.0.0",
   "pytest-cov>=5.0.0",
