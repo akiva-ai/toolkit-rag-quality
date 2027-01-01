@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `overlap` (exact) reads BEIR `_id` ids, compares every row when ids repeat (all but the last row of an id used to be dropped silently, so duplicates were missed), and no longer matches rows with null or blank text to each other. For both methods, a corpus in which no row has an id and text is now an input error (exit 2) instead of "0 overlap".
 - Input files may start with a UTF-8 byte order mark, as Windows PowerShell writes them. In a TREC file the mark became part of the first query id, so scores were silently wrong; JSON and JSONL files were rejected.
 - A JSONL text containing U+2028, U+2029, U+0085 or another Unicode line separator (common in scraped text) no longer fails with "Invalid JSON".
+- TREC runs with a `nan` score are rejected. NaN cannot be ordered, so the same run scored differently depending on its line order.
+- `run-retriever` and `convert` refuse to write a query or document id that is empty or contains whitespace to a TREC file (for example `--id-key source` with a file name like `My File.pdf`). They used to report success and write a file that cannot be read back. `--to jsonl` accepts any id.
 
 ### Security
 

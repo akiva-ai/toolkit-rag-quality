@@ -207,3 +207,24 @@ def test_jsonl_lines_end_only_at_newlines(tmp_path: Path) -> None:
     body = "\r\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\r\n"
     p.write_bytes(body.encode("utf-8"))
     assert list(read_jsonl(p)) == rows
+
+
+@pytest.mark.parametrize("score", ["nan", "NaN", "high"])
+def test_read_trec_run_rejects_scores_that_cannot_be_ranked(tmp_path: Path, score: str) -> None:
+    p = _text(tmp_path / "r.trec", f"q1 Q0 d1 1 2.0 t\nq1 Q0 d2 2 {score} t\n")
+    with pytest.raises(ValueError, match="r.trec:2: score .* is not a number"):
+        read_trec_run(p)
+
+
+@pytest.mark.parametrize("bad", ["My File.pdf", "tab\tid", ""])
+def test_trec_export_rejects_ids_the_format_cannot_hold(tmp_path: Path, bad: str) -> None:
+    out = tmp_path / "out.trec"
+    for what in ({"q1": [bad]}, {bad: ["d1"]}):
+        with pytest.raises(ValueError, match="TREC"):
+            write_run(out, what, "trec")
+    for what in ({"q1": {bad: 1}}, {bad: {"d1": 1}}):
+        with pytest.raises(ValueError, match="TREC"):
+            write_qrels(out, what, "trec")
+    assert not out.exists()
+    write_run(out, {"q1": [bad]}, "jsonl")  # JSONL holds any id
+    assert load_run(out)[0] == {"q1": [bad]}

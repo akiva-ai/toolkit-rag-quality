@@ -237,7 +237,7 @@ Retrieved JSONL, ranked best first:
 {"id":"q1","retrieved_ids":["doc-9","doc-2","doc-1"]}
 ```
 
-TREC qrels (`qid iter docid grade`) and TREC runs (`qid Q0 docid rank score tag`). As in trec_eval, a run is ranked by score (highest first) with ties broken by doc id in descending order; the rank column is ignored. A document listed twice for one query is an error.
+TREC qrels (`qid iter docid grade`) and TREC runs (`qid Q0 docid rank score tag`). As in trec_eval, a run is ranked by score (highest first) with ties broken by doc id in descending order; the rank column is ignored. A document listed twice for one query, or a score that is not a number (`nan` included), is an error. Ids in TREC files cannot contain whitespace, so exporting such an id (for example a file name with a space) to TREC is an error; use `--to jsonl`.
 
 BEIR qrels: the tab-separated `qrels/<split>.tsv` file of a BEIR dataset (`query-id`, `corpus-id`, `score` header).
 

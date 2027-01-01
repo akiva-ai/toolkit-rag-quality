@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from pathlib import Path
 from typing import Any
 
@@ -222,7 +223,7 @@ def read_trec_run(path: Path) -> Run:
     """Read a TREC run file (``qid Q0 docid rank score tag``).
 
     Raises:
-        ValueError: on a malformed line, a non-numeric score, or a document
+        ValueError: on a malformed line, a non-numeric or NaN score, or a document
             listed twice for the same query.
     """
     scores: dict[str, dict[str, float]] = {}
@@ -236,7 +237,9 @@ def read_trec_run(path: Path) -> Run:
         try:
             value = float(score)
         except ValueError:
-            raise ValueError(f"{path}:{n}: score {score!r} is not a number") from None
+            value = math.nan
+        if math.isnan(value):  # NaN has no rank: the order would depend on the file's
+            raise ValueError(f"{path}:{n}: score {score!r} is not a number")
         docs = scores.setdefault(qid, {})
         if doc in docs:
             raise ValueError(f"{path}:{n}: document {doc!r} listed twice for query {qid!r}")
@@ -244,9 +247,21 @@ def read_trec_run(path: Path) -> Run:
     return {qid: trec_ranking(docs) for qid, docs in scores.items()}
 
 
+def _trec_id(value: str, what: str) -> str:
+    """``value``, if it can stand as one column of a TREC file."""
+    if not value or any(c.isspace() for c in value):
+        raise ValueError(
+            f"{what} id {value!r} is empty or has whitespace, which TREC files cannot hold; "
+            "write JSONL instead (--to jsonl)"
+        )
+    return value
+
+
 def write_trec_qrels(path: Path, qrels: Qrels) -> None:
     lines = [
-        f"{qid} 0 {doc} {grade}\n" for qid, docs in qrels.items() for doc, grade in docs.items()
+        f"{_trec_id(qid, 'query')} 0 {_trec_id(doc, 'document')} {grade}\n"
+        for qid, docs in qrels.items()
+        for doc, grade in docs.items()
     ]
     write_text(path, "".join(lines))
 
@@ -264,7 +279,8 @@ def write_trec_run(path: Path, run: Run, tag: str = "toolkit-rag") -> None:
     for qid, docs in run.items():
         n = len(docs)
         lines.extend(
-            f"{qid} Q0 {doc} {rank} {n - rank + 1} {tag}\n" for rank, doc in enumerate(docs, 1)
+            f"{_trec_id(qid, 'query')} Q0 {_trec_id(doc, 'document')} {rank} {n - rank + 1} {tag}\n"
+            for rank, doc in enumerate(docs, 1)
         )
     write_text(path, "".join(lines))
 
