@@ -27,7 +27,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from .io import read_jsonl, validate_path_for_read, write_text
+from .io import read_jsonl, read_lines, write_text
 
 logger = logging.getLogger(__name__)
 
@@ -68,11 +68,6 @@ def _grade(value: Any, where: str) -> int:
     raise ValueError(f"{where}: relevance grade must be an integer, got {value!r}")
 
 
-def _read_lines(path: Path) -> list[str]:
-    validated = validate_path_for_read(path)
-    return validated.read_text(encoding="utf-8").splitlines()
-
-
 def detect_format(path: Path) -> str:
     """Guess a file's format from its first non-empty line.
 
@@ -80,7 +75,7 @@ def detect_format(path: Path) -> str:
     ``query-id`` header, ``trec-run`` for six whitespace-separated columns
     and ``trec-qrels`` for four.
     """
-    for line in _read_lines(path):
+    for line in read_lines(path):
         stripped = line.strip()
         if not stripped:
             continue
@@ -179,7 +174,7 @@ def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
 def read_trec_qrels(path: Path) -> Qrels:
     """Read a TREC qrels file (``qid iter docid grade``)."""
     qrels: Qrels = {}
-    for n, line in enumerate(_read_lines(path), start=1):
+    for n, line in enumerate(read_lines(path), start=1):
         if not line.strip():
             continue
         cols = line.split()
@@ -197,7 +192,7 @@ def read_trec_qrels(path: Path) -> Qrels:
 def read_beir_qrels(path: Path) -> Qrels:
     """Read BEIR qrels: TSV with a ``query-id corpus-id score`` header."""
     qrels: Qrels = {}
-    lines = _read_lines(path)
+    lines = read_lines(path)
     header_seen = False
     for n, line in enumerate(lines, start=1):
         if not line.strip():
@@ -231,7 +226,7 @@ def read_trec_run(path: Path) -> Run:
             listed twice for the same query.
     """
     scores: dict[str, dict[str, float]] = {}
-    for n, line in enumerate(_read_lines(path), start=1):
+    for n, line in enumerate(read_lines(path), start=1):
         if not line.strip():
             continue
         cols = line.split()

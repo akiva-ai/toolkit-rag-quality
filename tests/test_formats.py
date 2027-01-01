@@ -20,6 +20,7 @@ from toolkit_rag_quality.formats import (
     write_qrels,
     write_run,
 )
+from toolkit_rag_quality.io import read_jsonl
 
 
 def _text(path: Path, text: str) -> Path:
@@ -181,3 +182,28 @@ def test_cli_convert_bad_input_is_exit_2(tmp_path: Path) -> None:
     out = tmp_path / "x.jsonl"
     assert main(["convert", "run", "--in", str(bad), "--out", str(out), "--to", "jsonl"]) == 2
     assert not out.exists()
+
+
+def test_byte_order_mark_does_not_change_the_first_query(tmp_path: Path) -> None:
+    """Windows PowerShell's ``-Encoding utf8`` starts a file with a BOM."""
+    qrels, run = tmp_path / "q.qrels", tmp_path / "r.trec"
+    qrels.write_text("q1 0 d1 1\nq1 0 d2 1\n", encoding="utf-8-sig")
+    run.write_text("q1 Q0 d1 1 2.0 t\nq1 Q0 d2 2 1.0 t\n", encoding="utf-8-sig")
+    assert load_qrels(qrels)[0] == {"q1": {"d1": 1, "d2": 1}}
+    assert load_run(run)[0] == {"q1": ["d1", "d2"]}
+    beir = tmp_path / "q.tsv"
+    beir.write_text("query-id\tcorpus-id\tscore\nq1\td1\t1\n", encoding="utf-8-sig")
+    assert load_qrels(beir)[0] == {"q1": {"d1": 1}}
+    rows = tmp_path / "q.jsonl"
+    rows.write_text('{"id": "q1", "relevant_ids": ["d1"]}\n', encoding="utf-8-sig")
+    assert load_qrels(rows)[0] == {"q1": {"d1": 1}}
+
+
+def test_jsonl_lines_end_only_at_newlines(tmp_path: Path) -> None:
+    """U+2028, U+0085 and the like are legal inside a JSON string (scraped
+    text written with ``ensure_ascii=False`` has them) and do not end a line."""
+    rows = [{"id": "d1", "text": "a\u2028b\u2029c\x85d"}, {"id": "d2", "text": "e"}]
+    p = tmp_path / "c.jsonl"
+    body = "\r\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\r\n"
+    p.write_bytes(body.encode("utf-8"))
+    assert list(read_jsonl(p)) == rows
