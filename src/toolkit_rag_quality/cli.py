@@ -384,6 +384,9 @@ def _cmd_overlap(args: argparse.Namespace) -> int:
     try:
         a = list(read_jsonl(Path(args.a)))
         b = list(read_jsonl(Path(args.b)))
+        for label, rows in (("A", a), ("B", b)):
+            if not rows:  # an empty file, often a failed export, must not read as "no overlap"
+                raise ValueError(f"corpus {label} has no rows; nothing to compare")
         if args.method == "exact":
             result = compute_overlap(a=a, b=b, max_records=max_records)
         else:

@@ -160,3 +160,17 @@ def test_cli_overlap_with_no_usable_row_is_an_error(tmp_path: Path, method: str)
     bad.write_text('{"id": "1", "content": "hello"}\n', encoding="utf-8")
     for a, b in ((good, bad), (bad, good)):
         assert main(["overlap", "--a", str(a), "--b", str(b), "--method", method]) == 2
+
+
+@pytest.mark.parametrize(
+    ("method", "content"),
+    [("exact", ""), ("minhash", ""), ("minhash", '{"id": "1", "text": "... !?"}\n')],
+)
+def test_cli_overlap_with_nothing_to_compare_is_an_error(
+    tmp_path: Path, method: str, content: str
+) -> None:
+    good, bad = tmp_path / "good.jsonl", tmp_path / "bad.jsonl"
+    good.write_text('{"id": "1", "text": "hello"}\n', encoding="utf-8")
+    bad.write_text(content, encoding="utf-8")
+    for a, b in ((good, bad), (bad, good), (bad, bad)):
+        assert main(["overlap", "--a", str(a), "--b", str(b), "--method", method]) == 2

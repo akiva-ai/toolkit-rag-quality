@@ -166,7 +166,9 @@ def doc_text(row: dict[str, Any]) -> str | None:
 def require_usable_rows(label: str, rows: Sized, usable: Sized) -> None:
     """Reject a corpus whose every row was skipped: comparing nothing looks clean."""
     if len(rows) and not len(usable):
-        raise ValueError(f"corpus {label}: none of the {len(rows)} row(s) has an id and text")
+        raise ValueError(
+            f"corpus {label}: none of the {len(rows)} row(s) has an id and text to compare"
+        )
 
 
 def _corpus_shingles(
@@ -207,8 +209,9 @@ def near_duplicates(
         raise ValueError(f"threshold must be in (0, 1], got {threshold!r}")
     a_sh, a_skipped = _corpus_shingles(a, shingle, "A")
     b_sh, b_skipped = _corpus_shingles(b, shingle, "B")
-    require_usable_rows("A", a, a_sh)
-    require_usable_rows("B", b, b_sh)
+    # A text of punctuation only has no shingles and matches nothing.
+    require_usable_rows("A", a, [sh for sh in a_sh.values() if sh])
+    require_usable_rows("B", b, [sh for sh in b_sh.values() if sh])
     hasher = MinHasher(num_perm=num_perm, seed=seed)
     bands, rows = choose_bands(threshold, num_perm)
 
