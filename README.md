@@ -131,8 +131,10 @@ toolkit-rag overlap --a corpus_a.jsonl --b corpus_b.jsonl --out overlap.json    
 toolkit-rag overlap --a corpus_a.jsonl --b corpus_b.jsonl --method minhash --threshold 0.8   # near-duplicate
 ```
 
-- `--method exact` (default) matches documents whose text is identical after lowercasing and collapsing whitespace.
-- `--method minhash` matches documents whose word 5-gram shingles (`--shingle`) have a Jaccard similarity of at least `--threshold` (default 0.8, the setting used for training-data deduplication by Lee et al., 2022, "Deduplicating Training Data Makes Language Models Better"). Text is normalized (Unicode NFKC, lowercase, punctuation dropped) first. MinHash-LSH only proposes candidate pairs; every reported pair is verified with the exact Jaccard similarity, so there are no false positives. A pair can be missed: the LSH banding is chosen so a pair exactly at the threshold is found with probability at least 99.5%, and the report states the actual miss probability (`miss_probability_at_threshold`). The pairs are in `details.pairs`.
+- `--method exact` (default) matches documents whose text is identical after lowercasing and collapsing whitespace. Only `text` is compared, not `title`. Rows may share an id (chunks of one document); each row counts as a document.
+- `--method minhash` matches documents whose word 5-gram shingles (`--shingle`) have a Jaccard similarity of at least `--threshold` (default 0.8, the setting used for training-data deduplication by Lee et al., 2022, "Deduplicating Training Data Makes Language Models Better"). Text is normalized (Unicode NFKC, lowercase, punctuation dropped) first. MinHash-LSH only proposes candidate pairs; every reported pair is verified with the exact Jaccard similarity, so there are no false positives. A pair can be missed: the LSH banding is chosen so a pair exactly at the threshold is found with probability at least 99.5%, and the report states the actual miss probability (`miss_probability_at_threshold`). The pairs are in `details.pairs`. Titles are included, and ids must be unique.
+
+Rows use `id` or `_id`. Rows without an id or text are counted (`a_skipped_rows`, `b_skipped_rows`) and logged; a corpus in which no row is usable is an error (exit 2), not zero overlap.
 
 Check whether eval queries or answers appear in the corpus:
 

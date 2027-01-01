@@ -28,7 +28,7 @@ import random
 import re
 import unicodedata
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sized
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -153,6 +153,12 @@ def doc_text(row: dict[str, Any]) -> str | None:
     return _text_of(row, ("title", "text"))
 
 
+def require_usable_rows(label: str, rows: Sized, usable: Sized) -> None:
+    """Reject a corpus whose every row was skipped: comparing nothing looks clean."""
+    if len(rows) and not len(usable):
+        raise ValueError(f"corpus {label}: none of the {len(rows)} row(s) has an id and text")
+
+
 def _corpus_shingles(
     rows: list[dict[str, Any]], n: int, label: str
 ) -> tuple[dict[str, set[str]], int]:
@@ -191,6 +197,8 @@ def near_duplicates(
         raise ValueError(f"threshold must be in (0, 1], got {threshold!r}")
     a_sh, a_skipped = _corpus_shingles(a, shingle, "A")
     b_sh, b_skipped = _corpus_shingles(b, shingle, "B")
+    require_usable_rows("A", a, a_sh)
+    require_usable_rows("B", b, b_sh)
     hasher = MinHasher(num_perm=num_perm, seed=seed)
     bands, rows = choose_bands(threshold, num_perm)
 

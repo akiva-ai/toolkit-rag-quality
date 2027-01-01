@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 import pytest
 
+from toolkit_rag_quality.cli import main
 from toolkit_rag_quality.overlap import compute_overlap
 
 
@@ -129,3 +131,32 @@ def test_compute_overlap_case_normalization() -> None:
     b = [{"id": "b1", "text": "HELLO WORLD"}]
     out = compute_overlap(a=a, b=b, max_records=100)
     assert out["overlap_docs"] == 1
+
+
+def test_compute_overlap_reads_beir_ids() -> None:
+    """BEIR corpora use '_id', as every other command accepts."""
+    out = compute_overlap(a=[{"_id": "a1", "text": "x y"}], b=[{"_id": "b1", "text": "X  y"}])
+    assert (out["a_docs"], out["b_docs"], out["overlap_docs"]) == (1, 1, 1)
+
+
+def test_compute_overlap_keeps_every_row_of_a_repeated_id() -> None:
+    """Chunks of one document often share its id; no chunk may be dropped."""
+    b = [{"id": "doc", "text": "first chunk"}, {"id": "doc", "text": "second chunk"}]
+    out = compute_overlap(a=[{"id": "1", "text": "first chunk"}], b=b)
+    assert (out["b_docs"], out["overlap_docs"]) == (2, 1)
+
+
+def test_compute_overlap_does_not_match_missing_text() -> None:
+    """null or blank text is no text: two such rows are not duplicates."""
+    rows = [{"id": "1", "text": None}, {"id": "2", "text": " "}, {"id": "3", "text": "real"}]
+    out = compute_overlap(a=rows, b=[*rows[:2], {"id": "4", "text": "other"}])
+    assert (out["a_docs"], out["a_skipped_rows"], out["overlap_docs"]) == (1, 2, 0)
+
+
+@pytest.mark.parametrize("method", ["exact", "minhash"])
+def test_cli_overlap_with_no_usable_row_is_an_error(tmp_path: Path, method: str) -> None:
+    good, bad = tmp_path / "good.jsonl", tmp_path / "bad.jsonl"
+    good.write_text('{"id": "1", "text": "hello"}\n', encoding="utf-8")
+    bad.write_text('{"id": "1", "content": "hello"}\n', encoding="utf-8")
+    for a, b in ((good, bad), (bad, good)):
+        assert main(["overlap", "--a", str(a), "--b", str(b), "--method", method]) == 2
