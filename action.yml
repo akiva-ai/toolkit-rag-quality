@@ -107,10 +107,13 @@ runs:
         code=$?
         cat "$summary"
         cat "$summary" >> "$GITHUB_STEP_SUMMARY"
-        verdict=error
-        if [ -f "$REPORT" ]; then
-          verdict="$(python -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["predicate"]["verdict"])' "$REPORT" || echo error)"
-        fi
+        # From the exit code, not the report: after an error the file at $REPORT
+        # may be one that an earlier step wrote.
+        case "$code" in
+          0) verdict=pass ;;
+          4) verdict=fail ;;
+          *) verdict=error ;;
+        esac
         {
           echo "verdict=$verdict"
           echo "exit-code=$code"

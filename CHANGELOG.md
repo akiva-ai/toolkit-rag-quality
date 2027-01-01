@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `run-retriever` and `convert` refuse to write a query or document id that is empty or contains whitespace to a TREC file (for example `--id-key source` with a file name like `My File.pdf`). They used to report success and write a file that cannot be read back. `--to jsonl` accepts any id.
 - `compare` passes a drop that equals its budget, as documented. Floating-point rounding used to fail it: recall 0.50 to 0.49 with a 2% budget, or 0.80 to 0.76 with 5%.
 - `compare` no longer passes when the baseline report has none of the gated metrics (for example an empty `summary`), and reports a metric or budget that is not a number as an input error (exit 2) in every output format.
+- GitHub Action: the `verdict` output follows the exit code. When the candidate report was missing and an earlier gate in the job had written the same `report` path, the output was that gate's verdict, so a step with `fail-on-regression: "false"` could read `pass` for a gate that never ran.
 
 ### Security
 
