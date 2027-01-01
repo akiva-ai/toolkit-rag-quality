@@ -151,6 +151,8 @@ toolkit-rag leakage --corpus corpus.jsonl --items eval.jsonl --field query --fie
 
 Lower the threshold to catch paraphrase-level copies (and expect more false positives on templated text); raise it to flag only near-verbatim copies. Paraphrases with different wording are not detected: that needs embedding similarity, which is not implemented. `leakage` exits 4 when more items leak than `--max-leaks` (default 0). Items and corpus rows may use BEIR field names (`_id`, `title`, `text`).
 
+An item field may hold one string or a list of strings, such as several accepted answers; each is checked. A check that compared nothing is an error (exit 2), not a pass: for example when no corpus row has a `text`, no item has an `id`, or `--field` names a field that no item has. `summary.texts_by_field` counts the texts checked per field. A text with fewer words than `--shingle` (such as the answer "Paris") matches only a document made of exactly those words. Such texts are counted in `summary.short_texts` and logged; `--shingle 1` checks them too, but then flags every item whose answer merely appears in the corpus.
+
 A corpus or item file with more rows than `--max-records` (default 50,000) is rejected, not truncated.
 
 Check a report's shape:
@@ -285,7 +287,7 @@ Corpora JSONL:
 | `rag.compare` | the candidate report | `passed`, `reason`, `failed_metrics`, `alpha`, `test`, `queries_compared`, `per_query.<metric>` (`worse`, `better`, `unchanged`), `most_regressed`, and `metrics.<name>` with `baseline`, `candidate`, `regression_pct`, `max_regression_pct`, `gated`, `over_budget`, `p_value`, `significant`, `passed` | `per_query_diff`: per query and metric, `baseline`, `candidate`, `delta` |
 | `rag.overlap` (exact) | both corpora | `a_docs`, `b_docs`, `overlap_docs`, `overlap_rate`, skipped-row counts, `match` | empty |
 | `rag.overlap` (minhash) | both corpora | `method`, `a_docs`, `b_docs`, `pairs`, `a_docs_with_match`, `overlap_rate`, `threshold`, `shingle`, `num_perm`, `bands`, `rows`, `candidates_checked`, `miss_probability_at_threshold` | `pairs`: `a_id`, `b_id`, `jaccard` |
-| `rag.leakage` | the eval items | `items`, `texts_checked`, `corpus_docs`, `leaked_items`, `leaked_texts`, `threshold`, `shingle`, `fields`, `max_leaks`, skipped counts | `leaks`: `item_id`, `field`, `doc_id`, `containment`, `shared_shingles`, `item_shingles` |
+| `rag.leakage` | the eval items | `items`, `texts_checked`, `texts_by_field`, `short_texts`, `corpus_docs`, `leaked_items`, `leaked_texts`, `threshold`, `shingle`, `fields`, `max_leaks`, skipped counts | `leaks`: `item_id`, `field`, `doc_id`, `containment`, `shared_shingles`, `item_shingles` |
 | any, on error | the input files that exist | `error`: the message | empty |
 
 To sign a report, use the optional [toolkit-ml-provenance](https://github.com/AKIVA-AI/toolkit-ml-provenance) CLI (Ed25519 key, or Sigstore keyless with its `sigstore` extra):

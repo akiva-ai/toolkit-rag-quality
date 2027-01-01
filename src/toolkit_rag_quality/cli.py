@@ -31,6 +31,7 @@ from .io import read_json, read_jsonl, write_json, write_text
 from .leakage import (
     DEFAULT_CONTAINMENT_SHINGLE,
     DEFAULT_CONTAINMENT_THRESHOLD,
+    DEFAULT_ITEM_FIELDS,
     DEFAULT_NEAR_DUP_SHINGLE,
     DEFAULT_NEAR_DUP_THRESHOLD,
     DEFAULT_NUM_PERM,
@@ -427,7 +428,7 @@ def _reject_oversized(corpora: dict[str, list[dict[str, Any]]], max_records: int
 def _cmd_leakage(args: argparse.Namespace) -> int:
     """Flag eval texts contained in corpus documents."""
     files = [args.corpus, args.items]
-    fields = tuple(args.field) if args.field else ("query", "question", "answer", "text")
+    fields = tuple(args.field) if args.field else DEFAULT_ITEM_FIELDS
     try:
         corpus = list(read_jsonl(Path(args.corpus)))
         items = list(read_jsonl(Path(args.items)))

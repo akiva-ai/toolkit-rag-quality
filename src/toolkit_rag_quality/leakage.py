@@ -42,6 +42,7 @@ DEFAULT_NEAR_DUP_SHINGLE = 5
 DEFAULT_CONTAINMENT_THRESHOLD = 0.6
 DEFAULT_CONTAINMENT_SHINGLE = 3
 DEFAULT_NUM_PERM = 128
+DEFAULT_ITEM_FIELDS = ("query", "question", "answer", "text")
 #: LSH banding is chosen so a pair exactly at the threshold is found with at
 #: least this probability (pairs above the threshold are found more often).
 MIN_RECALL_AT_THRESHOLD = 0.995
@@ -238,19 +239,35 @@ def near_duplicates(
     return {"summary": summary, "pairs": pairs}
 
 
+def _texts(value: Any) -> list[str]:
+    """The non-blank texts in an item field: a string, or a list of strings."""
+    values = value if isinstance(value, list) else [value]
+    return [v for v in values if isinstance(v, str) and v.strip()]
+
+
 def containment_leaks(
     *,
     items: list[dict[str, Any]],
     corpus: list[dict[str, Any]],
-    fields: tuple[str, ...] = ("query", "question", "answer", "text"),
+    fields: tuple[str, ...] = DEFAULT_ITEM_FIELDS,
     threshold: float = DEFAULT_CONTAINMENT_THRESHOLD,
     shingle: int = DEFAULT_CONTAINMENT_SHINGLE,
 ) -> dict[str, Any]:
     """Eval texts (each listed field of each item) contained in a corpus document.
 
+    A field may hold one string or a list of strings; each is checked.
+
     For every text, finds the corpus document with the highest containment
     (exact, via an inverted index of shingles). A text leaks when that
     containment reaches ``threshold``.
+
+    A text with fewer words than ``shingle`` matches only a document made of
+    exactly those words; such texts are counted in ``short_texts``.
+
+    Raises:
+        ValueError: if ``threshold`` is out of range, a document id repeats, or
+            there is nothing to compare (no corpus document, or no item, with
+            usable text). A check that compared nothing must not look clean.
     """
     if not 0.0 < threshold <= 1.0:
         raise ValueError(f"threshold must be in (0, 1], got {threshold!r}")
@@ -259,22 +276,30 @@ def containment_leaks(
     for doc_id, sh in docs.items():
         for s in sh:
             index[s].append(doc_id)
+    if not index:
+        raise ValueError(
+            f"nothing to check: none of the {len(corpus)} corpus row(s) has an id and "
+            "a 'text' or 'title'"
+        )
 
     leaks: list[dict[str, Any]] = []
-    texts = 0
+    texts_by_field = dict.fromkeys(fields, 0)
+    short_texts = 0
     skipped_items = 0
     leaked_items: set[str] = set()
     for row in items:
         rid = row_id(row)
-        present = [f for f in fields if isinstance(row.get(f), str) and row[f].strip()]
+        present = [(f, text) for f in texts_by_field for text in _texts(row.get(f))]
         if rid is None or not present:
             skipped_items += 1
             continue
-        for f in present:
-            q = shingles(str(row[f]), shingle)
+        for f, text in present:
+            q = shingles(text, shingle)
             if not q:
                 continue
-            texts += 1
+            texts_by_field[f] += 1
+            if len(tokenize(text)) < shingle:
+                short_texts += 1
             counts: dict[str, int] = defaultdict(int)
             for s in q:
                 for doc_id in index.get(s, ()):
@@ -297,12 +322,30 @@ def containment_leaks(
                 )
     if skipped_items:
         logger.warning("Skipped %d eval item(s) without an id or any of %s", skipped_items, fields)
+    texts = sum(texts_by_field.values())
+    if not texts:
+        raise ValueError(
+            f"nothing to check: none of the {len(items)} eval item(s) has an id and "
+            f"text in any of {', '.join(fields)}"
+        )
+    for f, count in texts_by_field.items():
+        if not count and fields != DEFAULT_ITEM_FIELDS:
+            logger.warning("No eval item has text in field %r, so it was not checked", f)
+    if short_texts:
+        logger.warning(
+            "%d eval text(s) have fewer than %d words and match only a document of exactly "
+            "those words; a smaller --shingle checks them",
+            short_texts,
+            shingle,
+        )
     leaks.sort(key=lambda x: (-x["containment"], x["item_id"], x["field"]))
     summary = {
         "method": "exact_containment",
         "items": len(items) - skipped_items,
         "skipped_items": skipped_items,
         "texts_checked": texts,
+        "texts_by_field": texts_by_field,
+        "short_texts": short_texts,
         "corpus_docs": len(docs),
         "corpus_skipped_rows": corpus_skipped,
         "leaked_items": len(leaked_items),

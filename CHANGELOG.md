@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `leakage` no longer passes when it compared nothing. A corpus without a `text` or `title` field, items without an `id`, a misspelled `--field` or an empty file used to exit 0 with `verdict: pass`; each is now an input error (exit 2).
+- `leakage` checks every string of a field that holds a list (for example `"answers": ["...", "..."]`). Such fields used to be ignored without a word. The report now counts the texts checked per field (`texts_by_field`) and the texts too short to match anything but an identical document (`short_texts`), and logs a warning for short texts and for a `--field` that no item has.
+
 ### Security
 
 - The `llamaindex` extra now requires `nltk>=3.10.4`, which fixes CVE-2026-81726.
