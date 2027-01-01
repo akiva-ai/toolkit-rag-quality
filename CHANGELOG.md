@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `compare` no longer passes when the baseline report has none of the gated metrics (for example an empty `summary`), and reports a metric or budget that is not a number as an input error (exit 2) in every output format.
 - GitHub Action: the `verdict` output follows the exit code. When the candidate report was missing and an earlier gate in the job had written the same `report` path, the output was that gate's verdict, so a step with `fail-on-regression: "false"` could read `pass` for a gate that never ran.
 - `leakage` and `overlap --method minhash` handle Chinese and Japanese. Text between two punctuation marks used to count as one word, so a question copied verbatim into a longer sentence was not found. Each character now counts as a word; results for other scripts are unchanged.
+- Reports are printed as UTF-8 on every platform. With output redirected on Windows, a query or document id outside the legacy code page made a successful command, or a passing gate, exit 2.
 
 ### Security
 

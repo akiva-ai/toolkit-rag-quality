@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import logging
 import sys
@@ -887,6 +888,11 @@ def main(argv: list[str] | None = None) -> int:
         level=logging.DEBUG if args.verbose else logging.WARNING,
         handlers=[handler],
     )
+
+    # Reports are UTF-8. Redirected output on Windows defaults to a legacy code
+    # page, where printing an id outside it would fail after the work is done.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")
 
     try:
         return int(args.func(args))
