@@ -297,3 +297,26 @@ def test_leakage_reports_fields_and_texts_it_could_not_really_check(
     assert summary["short_texts"] == 1
     messages = " ".join(r.getMessage() for r in caplog.records)
     assert "'answer'" in messages and "fewer than 3 words" in messages
+
+
+@pytest.mark.parametrize(
+    ("question", "before", "after"),
+    [
+        ("水在海平面的沸点是多少摄氏度", "常见问题：请问", "呢？答案是一百度。"),
+        ("日本で一番高い山は何ですか", "よくある質問で", "と聞かれたら富士山です。"),
+    ],
+)
+def test_verbatim_copy_in_text_without_spaces_leaks(question: str, before: str, after: str) -> None:
+    """Chinese and Japanese put no spaces between words, so a whole clause
+    must not count as one word: a copy inside a longer clause is still a copy."""
+    other = "今天的天气很好，我们去公园散步吧。"
+    result = containment_leaks(
+        items=[{"id": "copied", "query": question}, {"id": "other", "query": other}],
+        corpus=[{"id": "d1", "text": before + question + after}],
+    )
+    assert [(x["item_id"], x["containment"]) for x in result["leaks"]] == [("copied", 1.0)]
+
+
+def test_tokenize_splits_only_chinese_and_japanese_into_characters() -> None:
+    assert tokenize("iPhone手机 カメラ") == ["iphone", "手", "机", "カ", "メ", "ラ"]
+    assert tokenize("한국어 문장 naïve ß") == ["한국어", "문장", "naïve", "ß"]

@@ -132,7 +132,7 @@ toolkit-rag overlap --a corpus_a.jsonl --b corpus_b.jsonl --method minhash --thr
 ```
 
 - `--method exact` (default) matches documents whose text is identical after lowercasing and collapsing whitespace. Only `text` is compared, not `title`. Rows may share an id (chunks of one document); each row counts as a document.
-- `--method minhash` matches documents whose word 5-gram shingles (`--shingle`) have a Jaccard similarity of at least `--threshold` (default 0.8, the setting used for training-data deduplication by Lee et al., 2022, "Deduplicating Training Data Makes Language Models Better"). Text is normalized (Unicode NFKC, lowercase, punctuation dropped) first. MinHash-LSH only proposes candidate pairs; every reported pair is verified with the exact Jaccard similarity, so there are no false positives. A pair can be missed: the LSH banding is chosen so a pair exactly at the threshold is found with probability at least 99.5%, and the report states the actual miss probability (`miss_probability_at_threshold`). The pairs are in `details.pairs`. Titles are included, and ids must be unique.
+- `--method minhash` matches documents whose word 5-gram shingles (`--shingle`) have a Jaccard similarity of at least `--threshold` (default 0.8, the setting used for training-data deduplication by Lee et al., 2022, "Deduplicating Training Data Makes Language Models Better"). Text is normalized (Unicode NFKC, lowercase, punctuation dropped) first, and each Chinese or Japanese character counts as a word. MinHash-LSH only proposes candidate pairs; every reported pair is verified with the exact Jaccard similarity, so there are no false positives. A pair can be missed: the LSH banding is chosen so a pair exactly at the threshold is found with probability at least 99.5%, and the report states the actual miss probability (`miss_probability_at_threshold`). The pairs are in `details.pairs`. Titles are included, and ids must be unique.
 
 Rows use `id` or `_id`. Rows without an id or text are counted (`a_skipped_rows`, `b_skipped_rows`) and logged; a corpus in which no row is usable is an error (exit 2), not zero overlap.
 
@@ -142,7 +142,7 @@ Check whether eval queries or answers appear in the corpus:
 toolkit-rag leakage --corpus corpus.jsonl --items eval.jsonl --field query --field answer --out leakage.json
 ```
 
-`leakage` measures **containment**: the share of an eval text's word 3-grams that also occur in one corpus document, computed exactly with an inverted index. Jaccard similarity is the wrong measure here: a 12-word question copied verbatim into a 300-word document has a Jaccard similarity of about 0.03 but a containment of 1.0. An item leaks when any of its fields reaches `--threshold` (default 0.6). What that default catches, from `tests/test_leakage.py`, for a 12-word question:
+`leakage` measures **containment**: the share of an eval text's word 3-grams (character 3-grams in Chinese and Japanese) that also occur in one corpus document, computed exactly with an inverted index. Jaccard similarity is the wrong measure here: a 12-word question copied verbatim into a 300-word document has a Jaccard similarity of about 0.03 but a containment of 1.0. An item leaks when any of its fields reaches `--threshold` (default 0.6). What that default catches, from `tests/test_leakage.py`, for a 12-word question:
 
 | Eval text vs the corpus document | Containment | Flagged at 0.6 |
 |---|---|---|

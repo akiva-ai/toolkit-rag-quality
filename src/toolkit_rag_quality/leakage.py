@@ -15,7 +15,8 @@ Two measures, each used where it is meaningful:
   1.0. Containment is computed exactly with an inverted index.
 
 Text is normalized (Unicode NFKC, lowercase), split into words (runs of
-letters and digits, so punctuation is ignored), and turned into overlapping
+letters and digits, so punctuation is ignored; each Chinese or Japanese
+character is a word of its own), and turned into overlapping
 word n-grams ("shingles"). A text shorter than the shingle size becomes a
 single shingle of all its words.
 """
@@ -33,7 +34,13 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
+#: Han, Hiragana and Katakana letters: written without spaces between words, so
+#: each one counts as a word, as is usual in Chinese and Japanese retrieval.
+_UNSPACED = (
+    "\u3005-\u3007\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fc-\u30ff\u31f0-\u31ff"
+    "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0003ffff"
+)
+_WORD_RE = re.compile(rf"[{_UNSPACED}]|[^\W_{_UNSPACED}]+")
 _MERSENNE_61 = (1 << 61) - 1
 _MAX_HASH = (1 << 64) - 1
 
@@ -49,7 +56,10 @@ MIN_RECALL_AT_THRESHOLD = 0.995
 
 
 def tokenize(text: str) -> list[str]:
-    """Lowercased words (letters and digits) after Unicode NFKC normalization."""
+    """Lowercased words (letters and digits) after Unicode NFKC normalization.
+
+    Each Chinese or Japanese character is one word.
+    """
     return _WORD_RE.findall(unicodedata.normalize("NFKC", text).lower())
 
 
