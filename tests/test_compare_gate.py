@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import math
+
+import pytest
+
 from toolkit_rag_quality.compare import CompareBudget, compare_reports
 from toolkit_rag_quality.report import RAGReport
 
@@ -101,3 +105,41 @@ def test_different_query_counts_fail() -> None:
     )
     assert result["passed"] is False
     assert result["reason"] == "query_set_mismatch"
+
+
+@pytest.mark.parametrize(
+    ("base", "cand", "pct"), [(0.5, 0.49, 2.0), (0.8, 0.76, 5.0), (0.7, math.nextafter(0.7, 0), 0)]
+)
+def test_drop_equal_to_the_budget_passes(base: float, cand: float, pct: float) -> None:
+    """A metric may drop by at most its budget. Rounding in the percentage, or
+    in a mean summed by another Python version, must not fail the gate."""
+    result = compare_reports(
+        baseline=_report(dict(BASE, recall_at_k=base)),
+        candidate=_report(dict(BASE, recall_at_k=cand)),
+        budget=CompareBudget(max_recall_regression_pct=pct),
+    )
+    assert result["passed"] is True
+    worse = compare_reports(
+        baseline=_report(dict(BASE, recall_at_k=base)),
+        candidate=_report(dict(BASE, recall_at_k=cand - 1e-7)),
+        budget=CompareBudget(max_recall_regression_pct=pct),
+    )
+    assert worse["failed_metrics"] == ["recall_at_k"]
+
+
+def test_baseline_without_any_metric_is_an_error() -> None:
+    """There is nothing to gate against, so the candidate must not pass."""
+    with pytest.raises(ValueError, match="baseline report has none of the metrics"):
+        compare_reports(baseline=_report({"k": 5}), candidate=_report(BASE), budget=CompareBudget())
+
+
+@pytest.mark.parametrize("value", [math.nan, None, "high"])
+def test_metric_or_budget_that_is_not_a_number_is_an_error(value: object) -> None:
+    """NaN is never greater than a budget, so it would pass the gate."""
+    for base, cand in ((dict(BASE, ndcg_at_k=value), BASE), (BASE, dict(BASE, ndcg_at_k=value))):
+        with pytest.raises(ValueError, match="ndcg_at_k is not a number"):
+            compare_reports(baseline=_report(base), candidate=_report(cand), budget=CompareBudget())
+    with pytest.raises(ValueError, match="budget"):
+        compare_reports(
+            baseline=_report(BASE), candidate=_report(BASE), budget=CompareBudget(math.nan)
+        )
