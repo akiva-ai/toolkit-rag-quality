@@ -102,7 +102,7 @@ toolkit-rag compare --baseline baseline.json --candidate report.json \
 
 What the gate checks:
 
-- **Budgets.** Each metric's mean may drop by at most its budget, in percent of the baseline. `--max-recall-regression-pct` (default 2) covers recall; `--max-regression-pct` covers the other five metrics and defaults to the recall budget. `--budget METRIC=PCT` (repeatable) overrides either for one metric, and `--budget METRIC=off` reports a metric without gating it. Metric names: `recall`, `precision`, `ndcg`, `mrr`, `map`, `hit_rate` (or the `*_at_k` summary keys).
+- **Budgets.** Each metric's mean may drop by at most its budget, in percent of the baseline; a drop equal to the budget passes. `--max-recall-regression-pct` (default 2) covers recall; `--max-regression-pct` covers the other five metrics and defaults to the recall budget. `--budget METRIC=PCT` (repeatable) overrides either for one metric, and `--budget METRIC=off` reports a metric without gating it. Metric names: `recall`, `precision`, `ndcg`, `mrr`, `map`, `hit_rate` (or the `*_at_k` summary keys).
 - **Comparability.** The gate fails if the reports use a different `k`, a different relevance level, or a different query set.
 - **Per-query diff.** For every query and metric, the report lists baseline, candidate and delta (`details.per_query_diff`), counts the queries that got worse, better or stayed the same (`summary.per_query`), and names the most regressed queries by `--primary-metric` (default nDCG; `--top`, default 10).
 - **Significance.** Each metric gets a two-sided paired test on its per-query scores: a randomization (sign-flip) test by default, or `--test t-test`. With 16 queries or fewer, the randomization test enumerates every sign pattern (exact); above that it draws `--permutations` (default 10,000) patterns from a fixed `--seed`, so results are reproducible. Both tests are checked against SciPy (`scipy.stats.permutation_test` and `scipy.stats.ttest_rel`) in `tests/test_stats.py`.
@@ -131,8 +131,10 @@ toolkit-rag overlap --a corpus_a.jsonl --b corpus_b.jsonl --out overlap.json    
 toolkit-rag overlap --a corpus_a.jsonl --b corpus_b.jsonl --method minhash --threshold 0.8   # near-duplicate
 ```
 
-- `--method exact` (default) matches documents whose text is identical after lowercasing and collapsing whitespace.
-- `--method minhash` matches documents whose word 5-gram shingles (`--shingle`) have a Jaccard similarity of at least `--threshold` (default 0.8, the setting used for training-data deduplication by Lee et al., 2022, "Deduplicating Training Data Makes Language Models Better"). Text is normalized (Unicode NFKC, lowercase, punctuation dropped) first. MinHash-LSH only proposes candidate pairs; every reported pair is verified with the exact Jaccard similarity, so there are no false positives. A pair can be missed: the LSH banding is chosen so a pair exactly at the threshold is found with probability at least 99.5%, and the report states the actual miss probability (`miss_probability_at_threshold`). The pairs are in `details.pairs`.
+- `--method exact` (default) matches documents whose text is identical after lowercasing and collapsing whitespace. Only `text` is compared, not `title`. Rows may share an id (chunks of one document); each row counts as a document.
+- `--method minhash` matches documents whose word 5-gram shingles (`--shingle`) have a Jaccard similarity of at least `--threshold` (default 0.8, the setting used for training-data deduplication by Lee et al., 2022, "Deduplicating Training Data Makes Language Models Better"). Text is normalized (Unicode NFKC, lowercase, punctuation dropped) first, and each Chinese or Japanese character counts as a word. MinHash-LSH only proposes candidate pairs; every reported pair is verified with the exact Jaccard similarity, so there are no false positives. A pair can be missed: the LSH banding is chosen so a pair exactly at the threshold is found with probability at least 99.5%, and the report states the actual miss probability (`miss_probability_at_threshold`). The pairs are in `details.pairs`. Titles are included, and ids must be unique.
+
+Rows use `id` or `_id`. Rows without an id or text are counted (`a_skipped_rows`, `b_skipped_rows`) and logged; an empty corpus, or one in which no row is usable, is an error (exit 2), not zero overlap.
 
 Check whether eval queries or answers appear in the corpus:
 
@@ -140,7 +142,7 @@ Check whether eval queries or answers appear in the corpus:
 toolkit-rag leakage --corpus corpus.jsonl --items eval.jsonl --field query --field answer --out leakage.json
 ```
 
-`leakage` measures **containment**: the share of an eval text's word 3-grams that also occur in one corpus document, computed exactly with an inverted index. Jaccard similarity is the wrong measure here: a 12-word question copied verbatim into a 300-word document has a Jaccard similarity of about 0.03 but a containment of 1.0. An item leaks when any of its fields reaches `--threshold` (default 0.6). What that default catches, from `tests/test_leakage.py`, for a 12-word question:
+`leakage` measures **containment**: the share of an eval text's word 3-grams (character 3-grams in Chinese and Japanese) that also occur in one corpus document, computed exactly with an inverted index. Jaccard similarity is the wrong measure here: a 12-word question copied verbatim into a 300-word document has a Jaccard similarity of about 0.03 but a containment of 1.0. An item leaks when any of its fields reaches `--threshold` (default 0.6). What that default catches, from `tests/test_leakage.py`, for a 12-word question:
 
 | Eval text vs the corpus document | Containment | Flagged at 0.6 |
 |---|---|---|
@@ -150,6 +152,8 @@ toolkit-rag leakage --corpus corpus.jsonl --items eval.jsonl --field query --fie
 | Unrelated question | 0.0 | no |
 
 Lower the threshold to catch paraphrase-level copies (and expect more false positives on templated text); raise it to flag only near-verbatim copies. Paraphrases with different wording are not detected: that needs embedding similarity, which is not implemented. `leakage` exits 4 when more items leak than `--max-leaks` (default 0). Items and corpus rows may use BEIR field names (`_id`, `title`, `text`).
+
+An item field may hold one string or a list of strings, such as several accepted answers; each is checked. A check that compared nothing is an error (exit 2), not a pass: for example when no corpus row has a `text`, no item has an `id`, or no item has any of the fields to check. `summary.texts_by_field` counts the texts checked per field. A text with fewer words than `--shingle` (such as the answer "Paris") matches only a document made of exactly those words. Such texts are counted in `summary.short_texts` and logged; `--shingle 1` checks them too, but then flags every item whose answer merely appears in the corpus.
 
 A corpus or item file with more rows than `--max-records` (default 50,000) is rejected, not truncated.
 
@@ -233,7 +237,7 @@ Retrieved JSONL, ranked best first:
 {"id":"q1","retrieved_ids":["doc-9","doc-2","doc-1"]}
 ```
 
-TREC qrels (`qid iter docid grade`) and TREC runs (`qid Q0 docid rank score tag`). As in trec_eval, a run is ranked by score (highest first) with ties broken by doc id in descending order; the rank column is ignored. A document listed twice for one query is an error.
+TREC qrels (`qid iter docid grade`) and TREC runs (`qid Q0 docid rank score tag`). As in trec_eval, a run is ranked by score (highest first) with ties broken by doc id in descending order; the rank column is ignored. A document listed twice for one query, or a score that is not a number (`nan` included), is an error. Ids in TREC files cannot contain whitespace, so exporting such an id (for example a file name with a space) to TREC is an error; use `--to jsonl`.
 
 BEIR qrels: the tab-separated `qrels/<split>.tsv` file of a BEIR dataset (`query-id`, `corpus-id`, `score` header).
 
@@ -285,7 +289,7 @@ Corpora JSONL:
 | `rag.compare` | the candidate report | `passed`, `reason`, `failed_metrics`, `alpha`, `test`, `queries_compared`, `per_query.<metric>` (`worse`, `better`, `unchanged`), `most_regressed`, and `metrics.<name>` with `baseline`, `candidate`, `regression_pct`, `max_regression_pct`, `gated`, `over_budget`, `p_value`, `significant`, `passed` | `per_query_diff`: per query and metric, `baseline`, `candidate`, `delta` |
 | `rag.overlap` (exact) | both corpora | `a_docs`, `b_docs`, `overlap_docs`, `overlap_rate`, skipped-row counts, `match` | empty |
 | `rag.overlap` (minhash) | both corpora | `method`, `a_docs`, `b_docs`, `pairs`, `a_docs_with_match`, `overlap_rate`, `threshold`, `shingle`, `num_perm`, `bands`, `rows`, `candidates_checked`, `miss_probability_at_threshold` | `pairs`: `a_id`, `b_id`, `jaccard` |
-| `rag.leakage` | the eval items | `items`, `texts_checked`, `corpus_docs`, `leaked_items`, `leaked_texts`, `threshold`, `shingle`, `fields`, `max_leaks`, skipped counts | `leaks`: `item_id`, `field`, `doc_id`, `containment`, `shared_shingles`, `item_shingles` |
+| `rag.leakage` | the eval items | `items`, `texts_checked`, `texts_by_field`, `short_texts`, `corpus_docs`, `leaked_items`, `leaked_texts`, `threshold`, `shingle`, `fields`, `max_leaks`, skipped counts | `leaks`: `item_id`, `field`, `doc_id`, `containment`, `shared_shingles`, `item_shingles` |
 | any, on error | the input files that exist | `error`: the message | empty |
 
 To sign a report, use the optional [toolkit-ml-provenance](https://github.com/AKIVA-AI/toolkit-ml-provenance) CLI (Ed25519 key, or Sigstore keyless with its `sigstore` extra):

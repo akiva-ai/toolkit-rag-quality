@@ -11,7 +11,6 @@ source locations, not an independent capability or readiness assessment.
 | `overlap.py`, `leakage.py` | Corpus overlap and eval containment checks |
 | `adapters.py` | Optional retriever integrations, imported lazily |
 | `report.py`, `envelope.py`, `io.py` | Report envelopes, validation and file I/O |
-| `src/toolkit_rag_quality/control_plane/` | Control-plane integration code |
 | `tests/`, `tests/fixtures/` | Behavioral checks, reference values and CLI fixtures |
 | `schemas/`, `docs/report-envelope.md` | Shared report format contract |
 | `action.yml`, `.github/workflows/` | Composite action and CI checks |

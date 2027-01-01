@@ -246,3 +246,77 @@ def test_cli_overlap_minhash(tmp_path: Path) -> None:
     assert pred["summary"]["method"] == "minhash_lsh_exact_jaccard"
     assert pred["summary"]["shingle"] == 5
     assert pred["summary"]["pairs"] == len(pred["details"]["pairs"]) > 0
+
+
+def _leakage(
+    tmp_path: Path, corpus: list[dict], items: list[dict], *extra: str
+) -> tuple[int, dict]:
+    c, i = _jsonl(tmp_path / "c.jsonl", corpus), _jsonl(tmp_path / "i.jsonl", items)
+    out = tmp_path / "leak.json"
+    rc = main(["leakage", "--corpus", str(c), "--items", str(i), "--out", str(out), *extra])
+    return rc, json.loads(out.read_text(encoding="utf-8"))["predicate"]
+
+
+@pytest.mark.parametrize(
+    ("corpus", "items", "extra"),
+    [
+        ([{"id": "d1", "content": DOC}], [{"id": "q1", "query": QUESTION}], []),  # no text field
+        ([{"id": "d1", "text": DOC}], [{"query": QUESTION}], []),  # no item id
+        ([{"id": "d1", "text": DOC}], [{"id": "q1", "query": QUESTION}], ["--field", "qeury"]),
+        ([{"id": "d1", "text": DOC}], [], []),
+        ([], [{"id": "q1", "query": QUESTION}], []),
+    ],
+)
+def test_cli_leakage_that_compared_nothing_is_an_error_not_a_pass(
+    tmp_path: Path, corpus: list[dict], items: list[dict], extra: list[str]
+) -> None:
+    rc, pred = _leakage(tmp_path, corpus, items, *extra)
+    assert (rc, pred["verdict"]) == (2, "error")
+    assert "nothing to check" in pred["summary"]["error"]
+
+
+def test_leakage_checks_every_text_of_a_list_field(tmp_path: Path) -> None:
+    items = [{"id": "q1", "query": "nothing like the corpus at all", "answers": ["no", QUESTION]}]
+    fields = ["--field", "query", "--field", "answers"]
+    rc, pred = _leakage(tmp_path, [{"id": "d1", "text": DOC}], items, *fields)
+    assert rc == 4
+    assert pred["summary"]["texts_checked"] == 3
+    assert [(x["item_id"], x["field"]) for x in pred["details"]["leaks"]] == [("q1", "answers")]
+
+
+def test_leakage_reports_fields_and_texts_it_could_not_really_check(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    items = [{"id": "q1", "query": QUESTION, "answer": {"text": [QUESTION]}}]
+    items.append({"id": "q2", "query": "boiling point"})  # two words, shingle size 3
+    with caplog.at_level("WARNING", logger="toolkit_rag_quality.leakage"):
+        summary = containment_leaks(
+            items=items, corpus=[{"id": "d1", "text": DOC}], fields=("query", "answer")
+        )["summary"]
+    assert summary["texts_by_field"] == {"query": 2, "answer": 0}
+    assert summary["short_texts"] == 1
+    messages = " ".join(r.getMessage() for r in caplog.records)
+    assert "'answer'" in messages and "fewer than 3 words" in messages
+
+
+@pytest.mark.parametrize(
+    ("question", "before", "after"),
+    [
+        ("水在海平面的沸点是多少摄氏度", "常见问题：请问", "呢？答案是一百度。"),
+        ("日本で一番高い山は何ですか", "よくある質問で", "と聞かれたら富士山です。"),
+    ],
+)
+def test_verbatim_copy_in_text_without_spaces_leaks(question: str, before: str, after: str) -> None:
+    """Chinese and Japanese put no spaces between words, so a whole clause
+    must not count as one word: a copy inside a longer clause is still a copy."""
+    other = "今天的天气很好，我们去公园散步吧。"
+    result = containment_leaks(
+        items=[{"id": "copied", "query": question}, {"id": "other", "query": other}],
+        corpus=[{"id": "d1", "text": before + question + after}],
+    )
+    assert [(x["item_id"], x["containment"]) for x in result["leaks"]] == [("copied", 1.0)]
+
+
+def test_tokenize_splits_only_chinese_and_japanese_into_characters() -> None:
+    assert tokenize("iPhone手机 カメラ") == ["iphone", "手", "机", "カ", "メ", "ラ"]
+    assert tokenize("한국어 문장 naïve ß") == ["한국어", "문장", "naïve", "ß"]

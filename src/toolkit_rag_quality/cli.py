@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import logging
 import sys
@@ -31,6 +32,7 @@ from .io import read_json, read_jsonl, write_json, write_text
 from .leakage import (
     DEFAULT_CONTAINMENT_SHINGLE,
     DEFAULT_CONTAINMENT_THRESHOLD,
+    DEFAULT_ITEM_FIELDS,
     DEFAULT_NEAR_DUP_SHINGLE,
     DEFAULT_NEAR_DUP_THRESHOLD,
     DEFAULT_NUM_PERM,
@@ -382,6 +384,9 @@ def _cmd_overlap(args: argparse.Namespace) -> int:
     try:
         a = list(read_jsonl(Path(args.a)))
         b = list(read_jsonl(Path(args.b)))
+        for label, rows in (("A", a), ("B", b)):
+            if not rows:  # an empty file, often a failed export, must not read as "no overlap"
+                raise ValueError(f"corpus {label} has no rows; nothing to compare")
         if args.method == "exact":
             result = compute_overlap(a=a, b=b, max_records=max_records)
         else:
@@ -427,7 +432,7 @@ def _reject_oversized(corpora: dict[str, list[dict[str, Any]]], max_records: int
 def _cmd_leakage(args: argparse.Namespace) -> int:
     """Flag eval texts contained in corpus documents."""
     files = [args.corpus, args.items]
-    fields = tuple(args.field) if args.field else ("query", "question", "answer", "text")
+    fields = tuple(args.field) if args.field else DEFAULT_ITEM_FIELDS
     try:
         corpus = list(read_jsonl(Path(args.corpus)))
         items = list(read_jsonl(Path(args.items)))
@@ -886,6 +891,11 @@ def main(argv: list[str] | None = None) -> int:
         level=logging.DEBUG if args.verbose else logging.WARNING,
         handlers=[handler],
     )
+
+    # Reports are UTF-8. Redirected output on Windows defaults to a legacy code
+    # page, where printing an id outside it would fail after the work is done.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")
 
     try:
         return int(args.func(args))

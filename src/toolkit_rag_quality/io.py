@@ -68,6 +68,16 @@ def validate_path_for_write(path: Path) -> Path:
     return resolved
 
 
+def read_lines(path: Path) -> list[str]:
+    """Lines of a UTF-8 text file, without a leading byte order mark.
+
+    Only newlines (LF, CRLF or CR) end a line. ``str.splitlines`` would also
+    split at U+2028, U+0085 and others, which are legal inside a JSON string.
+    """
+    with validate_path_for_read(path).open(encoding="utf-8-sig") as fh:
+        return [line.rstrip("\n") for line in fh]
+
+
 def read_jsonl(path: Path) -> Iterable[dict[str, Any]]:
     """Read JSONL file and yield dicts.
 
@@ -86,13 +96,13 @@ def read_jsonl(path: Path) -> Iterable[dict[str, Any]]:
     logger.debug(f"Reading JSONL from: {validated_path}")
 
     try:
-        content = validated_path.read_text(encoding="utf-8")
+        lines = read_lines(validated_path)
     except (OSError, UnicodeDecodeError) as e:
         logger.error(f"Failed to read {validated_path}: {e}")
         raise
 
     line_num = 0
-    for line_num, line in enumerate(content.splitlines(), start=1):
+    for line_num, line in enumerate(lines, start=1):
         if not line.strip():
             continue
 
@@ -171,7 +181,7 @@ def read_json(path: Path) -> Any:
     logger.debug(f"Reading JSON from: {validated_path}")
 
     try:
-        content = validated_path.read_text(encoding="utf-8")
+        content = validated_path.read_text(encoding="utf-8-sig")
         return json.loads(content)
     except json.JSONDecodeError as e:
         logger.error(f"Invalid JSON in {validated_path}: {e}")

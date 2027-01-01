@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `leakage` no longer passes when it compared nothing. A corpus without a `text` or `title` field, items without an `id`, a misspelled `--field` or an empty file used to exit 0 with `verdict: pass`; each is now an input error (exit 2).
+- `leakage` checks every string of a field that holds a list (for example `"answers": ["...", "..."]`). Such fields used to be ignored without a word. The report now counts the texts checked per field (`texts_by_field`) and the texts too short to match anything but an identical document (`short_texts`), and logs a warning for short texts and for a `--field` that no item has.
+- `overlap` (exact) reads BEIR `_id` ids, compares every row when ids repeat (all but the last row of an id used to be dropped silently, so duplicates were missed), and no longer matches rows with null or blank text to each other. For both methods, an empty file or a corpus in which no row has an id and text to compare is now an input error (exit 2) instead of "0 overlap".
+- Input files may start with a UTF-8 byte order mark, as Windows PowerShell writes them. In a TREC file the mark became part of the first query id, so scores were silently wrong; JSON and JSONL files were rejected.
+- A JSONL text containing U+2028, U+2029, U+0085 or another Unicode line separator (common in scraped text) no longer fails with "Invalid JSON".
+- TREC runs with a `nan` score are rejected. NaN cannot be ordered, so the same run scored differently depending on its line order.
+- `run-retriever` and `convert` refuse to write a query or document id that is empty or contains whitespace to a TREC file (for example `--id-key source` with a file name like `My File.pdf`). They used to report success and write a file that cannot be read back. `--to jsonl` accepts any id.
+- `compare` passes a drop that equals its budget, as documented. Floating-point rounding used to fail it: recall 0.50 to 0.49 with a 2% budget, or 0.80 to 0.76 with 5%.
+- `compare` no longer passes when the baseline report has none of the gated metrics (for example an empty `summary`), and reports a metric or budget that is not a number as an input error (exit 2) in every output format.
+- GitHub Action: the `verdict` output follows the exit code. When the candidate report was missing and an earlier gate in the job had written the same `report` path, the output was that gate's verdict, so a step with `fail-on-regression: "false"` could read `pass` for a gate that never ran.
+- `leakage` and `overlap --method minhash` handle Chinese and Japanese. Text between two punctuation marks used to count as one word, so a question copied verbatim into a longer sentence was not found. Each character now counts as a word; results for other scripts are unchanged.
+- Reports are printed as UTF-8 on every platform. With output redirected on Windows, a query or document id outside the legacy code page made a successful command, or a passing gate, exit 2.
+
 ### Security
 
 - The `llamaindex` extra now requires `nltk>=3.10.4`, which fixes CVE-2026-81726.

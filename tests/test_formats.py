@@ -20,6 +20,7 @@ from toolkit_rag_quality.formats import (
     write_qrels,
     write_run,
 )
+from toolkit_rag_quality.io import read_jsonl
 
 
 def _text(path: Path, text: str) -> Path:
@@ -181,3 +182,49 @@ def test_cli_convert_bad_input_is_exit_2(tmp_path: Path) -> None:
     out = tmp_path / "x.jsonl"
     assert main(["convert", "run", "--in", str(bad), "--out", str(out), "--to", "jsonl"]) == 2
     assert not out.exists()
+
+
+def test_byte_order_mark_does_not_change_the_first_query(tmp_path: Path) -> None:
+    """Windows PowerShell's ``-Encoding utf8`` starts a file with a BOM."""
+    qrels, run = tmp_path / "q.qrels", tmp_path / "r.trec"
+    qrels.write_text("q1 0 d1 1\nq1 0 d2 1\n", encoding="utf-8-sig")
+    run.write_text("q1 Q0 d1 1 2.0 t\nq1 Q0 d2 2 1.0 t\n", encoding="utf-8-sig")
+    assert load_qrels(qrels)[0] == {"q1": {"d1": 1, "d2": 1}}
+    assert load_run(run)[0] == {"q1": ["d1", "d2"]}
+    beir = tmp_path / "q.tsv"
+    beir.write_text("query-id\tcorpus-id\tscore\nq1\td1\t1\n", encoding="utf-8-sig")
+    assert load_qrels(beir)[0] == {"q1": {"d1": 1}}
+    rows = tmp_path / "q.jsonl"
+    rows.write_text('{"id": "q1", "relevant_ids": ["d1"]}\n', encoding="utf-8-sig")
+    assert load_qrels(rows)[0] == {"q1": {"d1": 1}}
+
+
+def test_jsonl_lines_end_only_at_newlines(tmp_path: Path) -> None:
+    """U+2028, U+0085 and the like are legal inside a JSON string (scraped
+    text written with ``ensure_ascii=False`` has them) and do not end a line."""
+    rows = [{"id": "d1", "text": "a\u2028b\u2029c\x85d"}, {"id": "d2", "text": "e"}]
+    p = tmp_path / "c.jsonl"
+    body = "\r\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\r\n"
+    p.write_bytes(body.encode("utf-8"))
+    assert list(read_jsonl(p)) == rows
+
+
+@pytest.mark.parametrize("score", ["nan", "NaN", "high"])
+def test_read_trec_run_rejects_scores_that_cannot_be_ranked(tmp_path: Path, score: str) -> None:
+    p = _text(tmp_path / "r.trec", f"q1 Q0 d1 1 2.0 t\nq1 Q0 d2 2 {score} t\n")
+    with pytest.raises(ValueError, match="r.trec:2: score .* is not a number"):
+        read_trec_run(p)
+
+
+@pytest.mark.parametrize("bad", ["My File.pdf", "tab\tid", ""])
+def test_trec_export_rejects_ids_the_format_cannot_hold(tmp_path: Path, bad: str) -> None:
+    out = tmp_path / "out.trec"
+    for what in ({"q1": [bad]}, {bad: ["d1"]}):
+        with pytest.raises(ValueError, match="TREC"):
+            write_run(out, what, "trec")
+    for what in ({"q1": {bad: 1}}, {bad: {"d1": 1}}):
+        with pytest.raises(ValueError, match="TREC"):
+            write_qrels(out, what, "trec")
+    assert not out.exists()
+    write_run(out, {"q1": [bad]}, "jsonl")  # JSONL holds any id
+    assert load_run(out)[0] == {"q1": [bad]}

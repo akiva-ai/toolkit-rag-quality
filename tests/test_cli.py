@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from toolkit_rag_quality.cli import build_parser
+
+SRC = Path(__file__).resolve().parents[1] / "src"
 
 
 def test_cli_version_flag_prints(capsys: pytest.CaptureFixture[str]) -> None:
@@ -110,3 +115,21 @@ def test_cli_overlap(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
     assert int(args.func(args)) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["predicate"]["summary"]["overlap_docs"] == 1
+
+
+def test_report_on_stdout_is_utf8_whatever_the_console_encoding(tmp_path: Path) -> None:
+    """Redirected output on Windows defaults to a legacy code page; printing an
+    id outside it must not turn a successful command into exit 2."""
+    (tmp_path / "q.jsonl").write_text('{"id": "问题", "relevant_ids": ["d"]}\n', encoding="utf-8")
+    (tmp_path / "r.jsonl").write_text('{"id": "问题", "retrieved_ids": ["d"]}\n', encoding="utf-8")
+    cmd = [sys.executable, "-m", "toolkit_rag_quality", "score"]
+    done = subprocess.run(
+        [*cmd, "--queries", "q.jsonl", "--retrieved", "r.jsonl"],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(SRC), "PYTHONIOENCODING": "cp1252"},
+        capture_output=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    report = json.loads(done.stdout.decode("utf-8"))
+    assert report["predicate"]["details"]["per_query"][0]["id"] == "问题"

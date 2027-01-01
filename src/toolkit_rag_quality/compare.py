@@ -13,6 +13,7 @@ a budget. When both reports carry per-query rows it also:
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -47,6 +48,10 @@ _ALIASES: dict[str, str] = {
     **{k: k for k in GATED_METRICS},
 }
 
+#: A drop this close to its budget, in percentage points, is equal to it. Far
+#: below one query's effect on a mean, far above floating-point rounding.
+_PCT_TOLERANCE = 1e-9
+
 SIGNIFICANCE_TESTS: tuple[str, ...] = ("permutation", "t-test")
 
 
@@ -79,6 +84,17 @@ class CompareBudget:
         if metric == "recall_at_k" or self.max_regression_pct is None:
             return self.max_recall_regression_pct
         return self.max_regression_pct
+
+
+def _number(value: Any, what: str) -> float:
+    """``value`` as a float. NaN is rejected: it compares false with any budget."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = math.nan
+    if math.isnan(number):
+        raise ValueError(f"{what} is not a number: {value!r}")
+    return number
 
 
 def _query_ids(report: RAGReport) -> set[str]:
@@ -148,7 +164,8 @@ def compare_reports(
     The gate also fails when the two reports were computed at a different k or
     relevance level, or over different query sets, because their numbers are
     then not comparable. A metric that is in the baseline but missing from the
-    candidate fails.
+    candidate fails. A baseline with none of the gated metrics, or a metric or
+    budget that is not a number, raises ``ValueError``.
 
     With ``alpha`` set, a metric over budget fails only when the paired
     ``test`` finds the per-query change significant (p < alpha). If the
@@ -167,8 +184,12 @@ def compare_reports(
 
     base_sum = baseline.summary
     cand_sum = candidate.summary
-    base_recall = float(base_sum.get("recall_at_k", 0.0))
-    cand_recall = float(cand_sum.get("recall_at_k", 0.0))
+    if not any(name in base_sum for name in GATED_METRICS):
+        raise ValueError(
+            "the baseline report has none of the metrics to gate: " + ", ".join(GATED_METRICS)
+        )
+    base_recall = _number(base_sum.get("recall_at_k", 0.0), "baseline recall_at_k")
+    cand_recall = _number(cand_sum.get("recall_at_k", 0.0), "candidate recall_at_k")
 
     result: dict[str, Any] = {
         "passed": False,
@@ -227,15 +248,17 @@ def compare_reports(
     for name in GATED_METRICS:
         if name not in base_sum:
             continue
-        base = float(base_sum[name])
+        base = _number(base_sum[name], f"baseline {name}")
         allowed = budget.for_metric(name)
+        if allowed is not None:
+            _number(allowed, f"the budget for {name}")
         if name not in cand_sum:
             metrics[name] = {"baseline": base, "candidate": None, "passed": False}
             failed.append(name)
             continue
-        cand = float(cand_sum[name])
+        cand = _number(cand_sum[name], f"candidate {name}")
         pct = ((base - cand) / base) * 100.0 if base > 0 else None
-        over_budget = allowed is not None and pct is not None and pct > allowed
+        over_budget = allowed is not None and pct is not None and pct > allowed + _PCT_TOLERANCE
         entry: dict[str, Any] = {
             "baseline": base,
             "candidate": cand,
